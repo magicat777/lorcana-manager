@@ -119,6 +119,8 @@ export default function DeckDetail() {
       switch (sortKey) {
         case 'qty': return c.qty
         case 'name': return c.full_name.toLowerCase()
+        // zero-pad so set 2 sorts before 10, and collector 7 before 112
+        case 'set': return `${c.set_code.padStart(4, '0')}·${(c.collector_number ?? '').padStart(5, '0')}`
         case 'cost': return c.cost ?? -1
         case 'strength': return c.strength ?? -1
         case 'willpower': return c.willpower ?? -1
@@ -445,10 +447,10 @@ export default function DeckDetail() {
       <table>
         <thead>
           {deck.sim_only
-            ? <tr><SortTh k="qty" label="Qty" /><SortTh k="name" label="Card" /><SortTh k="cost" label="Cost" /><SortTh k="strength" label="Str" /><SortTh k="willpower" label="Will" /><SortTh k="lore" label="Lore" /><SortTh k="type" label="Type" /><th></th></tr>
+            ? <tr><SortTh k="qty" label="Qty" /><SortTh k="name" label="Card" /><SortTh k="set" label="Set" /><SortTh k="cost" label="Cost" /><SortTh k="strength" label="Str" /><SortTh k="willpower" label="Will" /><SortTh k="lore" label="Lore" /><SortTh k="type" label="Type" /><th></th></tr>
             : deck.format === 'sealed'
-              ? <tr><SortTh k="qty" label="Qty" /><SortTh k="name" label="Card" /><SortTh k="cost" label="Cost" /><SortTh k="strength" label="Str" /><SortTh k="willpower" label="Will" /><SortTh k="lore" label="Lore" /><SortTh k="type" label="Type" /><SortTh k="in_pool" label="In pool" /><th></th></tr>
-              : <tr><SortTh k="qty" label="Qty" /><SortTh k="name" label="Card" /><SortTh k="cost" label="Cost" /><SortTh k="strength" label="Str" /><SortTh k="willpower" label="Will" /><SortTh k="lore" label="Lore" /><SortTh k="type" label="Type" /><SortTh k="owned" label="Owned" /><SortTh k="free" label="Free" /><th></th></tr>}
+              ? <tr><SortTh k="qty" label="Qty" /><SortTh k="name" label="Card" /><SortTh k="set" label="Set" /><SortTh k="cost" label="Cost" /><SortTh k="strength" label="Str" /><SortTh k="willpower" label="Will" /><SortTh k="lore" label="Lore" /><SortTh k="type" label="Type" /><SortTh k="in_pool" label="In pool" /><th></th></tr>
+              : <tr><SortTh k="qty" label="Qty" /><SortTh k="name" label="Card" /><SortTh k="set" label="Set" /><SortTh k="cost" label="Cost" /><SortTh k="strength" label="Str" /><SortTh k="willpower" label="Will" /><SortTh k="lore" label="Lore" /><SortTh k="type" label="Type" /><SortTh k="owned" label="Owned" /><SortTh k="free" label="Free" /><th></th></tr>}
         </thead>
         <tbody>
           {sortedCards(deck.cards ?? []).map((c) => (
@@ -467,6 +469,9 @@ export default function DeckDetail() {
               <td>
                 <InkDots ink={c.ink} inks={c.inks} />
                 <Link to={`/cards/${c.set_code}/${c.collector_number}`}>{c.full_name}</Link>
+              </td>
+              <td className="muted" style={{ whiteSpace: 'nowrap' }}>
+                {c.set_code}·{c.collector_number}
               </td>
               <td>{c.cost ?? '—'}</td>
               <td>{c.strength ?? '—'}</td>

@@ -1,9 +1,13 @@
 """Fetch official Lorcana news into news_items (daily CronJob, runs before the
 brief so fresh items land in the morning push).
 
-Sources are server-rendered pages parsed with regexes — no headless browser.
-disneylorcana.com (Ravensburger) is a Nuxt site whose news grid ships fully
-rendered card markup; add further official channels to SOURCES as they appear.
+Every source is now an RSS/Atom feed parsed with regexes — no headless
+browser, no markup scraping. disneylorcana.com (Ravensburger) used to be a Nuxt
+site whose news grid we regexed; on 2026-11-02 it moved to WordPress, the grid
+markup and the /en-US/news_* URLs vanished, and the parser went to 0 items. Its
+WordPress feed (/en/feed/) is the supported replacement — machine-generated and
+far less likely to move under us. Add further official channels to SOURCES as
+they appear.
 Refetching is idempotent: url is the identity, title/summary refresh in place,
 first_seen_at is set once and marks an item "new" for the next brief.
 
@@ -14,7 +18,6 @@ signal='new-set' items ("run the seed job") — keyword-free and reliable."""
 import html as htmllib
 import re
 import time
-from datetime import datetime
 from email.utils import parsedate_to_datetime
 
 import httpx
@@ -24,48 +27,14 @@ from . import lorcast
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) lorcana-collection/1.0 (personal news digest)"
 
+# "Update to Core Constructed Format and [Format Coconut]" / "Bans a Card from
+# Competitive Play" (2026-11-03, My Adventure Book) matched none of the original
+# terms: the title puts "update" BEFORE "format", and a ban announcement says
+# "bans a card", never "banlist". Both shapes are covered now.
 SIGNAL_RE = re.compile(
-    r"rotation|ban\s?list|errat|release notes|rules (?:update|change|clarif)"
-    r"|format (?:update|change)|no longer legal", re.I)
-
-CARD_RE = re.compile(
-    r'<a href="(?P<url>https://www\.disneylorcana\.com/en-US/news_[^"]+)"[^>]*'
-    r'class="card">(?P<body>.*?)</a>', re.S)
-FIELD_RES = {
-    "image_url": re.compile(r'<img src="([^"]+)"'),
-    "date": re.compile(r'<p class="date">([^<]*)</p>'),
-    "category": re.compile(r'<p class="category">([^<]*)</p>'),
-    "title": re.compile(r'<h1 class="heading">([^<]*)</h1>'),
-    "summary": re.compile(r'<p class="description">([^<]*)</p>'),
-}
-
-
-def parse_disneylorcana(page: str) -> list[dict]:
-    items, seen = [], set()
-    for m in CARD_RE.finditer(page):
-        url, body = m.group("url"), m.group("body")
-        if url in seen:
-            continue
-        seen.add(url)
-        fields = {}
-        for key, rx in FIELD_RES.items():
-            fm = rx.search(body)
-            fields[key] = htmllib.unescape(fm.group(1)).strip() if fm else None
-        if not fields["title"]:
-            continue
-        published = None
-        if fields["date"]:
-            try:
-                published = datetime.strptime(fields["date"], "%B %d, %Y").date()
-            except ValueError:
-                pass
-        items.append({
-            "source": "disneylorcana", "url": url, "title": fields["title"],
-            "category": fields["category"], "summary": fields["summary"],
-            "image_url": fields["image_url"], "published_at": published,
-        })
-    return items
-
+    r"rotation|ban\s?list|\bban(?:s|ned|ning)?\b|errat|release notes"
+    r"|rules (?:update|change|clarif)|format (?:update|change)"
+    r"|update to [^.\n]{0,40}format|no longer legal", re.I)
 
 # ComicBook.com's WordPress tag feed (RSS 2.0). The tag already scopes to
 # Lorcana, but title/categories are guarded anyway in case the URL is ever
@@ -87,12 +56,17 @@ def _rss_field(block: str, tag: str) -> str | None:
     return htmllib.unescape(v).strip() or None
 
 
-def make_rss_parser(source: str, category: str, guard: bool = True):
+def make_rss_parser(source: str, category: str, guard: bool = True,
+                    url_contains: str | None = None):
     """Generic WordPress/RSS item parser. guard=True keeps only items whose
     title+categories mention Lorcana — REQUIRED for mixed/polluted feeds
     (comicbook is a shared tag feed; lorcana.gg's feed carries off-topic
     sponsored spam). guard=False for single-topic sites whose headlines
-    routinely omit the word (lorcanaplayer: "Attack of the Vine! ...")."""
+    routinely omit the word (lorcanaplayer: "Attack of the Vine! ...").
+
+    url_contains keeps only items whose link holds that path fragment — the
+    official site's one feed carries every post type, and news_items is for
+    news (the old grid parser got this for free by matching /news_* hrefs)."""
     def parse(feed: str) -> list[dict]:
         items, seen = [], set()
         for m in _RSS_ITEM.finditer(feed):
@@ -104,6 +78,8 @@ def make_rss_parser(source: str, category: str, guard: bool = True):
             # ("?share=..." etc.) so refetches upsert instead of duplicating.
             url = link.split("?", 1)[0]
             if url in seen:
+                continue
+            if url_contains and url_contains not in url:
                 continue
             cats = [htmllib.unescape(c).strip() for c in _RSS_CATEGORY.findall(b)]
             if guard and "lorcana" not in " ".join([title] + cats).lower():
@@ -130,12 +106,23 @@ def make_rss_parser(source: str, category: str, guard: bool = True):
     return parse
 
 
-# kept as a named function: the in-image fixture test imports it
+# kept as named functions: the in-image fixture tests import them
 parse_comicbook = make_rss_parser("comicbook", "ComicBook.com", guard=True)
+# The official feed: guard=False (every post is on-topic, and headlines like
+# "A Coco Themed Deck" never say "Lorcana"), url_contains="/news/" so product
+# and resource posts in the same feed stay out of news_items. One flat
+# "Official" label replaces the old per-item site sections (News, Events,
+# Gameplay, ...) — WordPress exposes free-form tags there instead, and the
+# brief only ever prints the label in brackets.
+parse_disneylorcana = make_rss_parser("disneylorcana", "Official", guard=False,
+                                      url_contains="/news/")
 
 
 SOURCES = [
-    ("disneylorcana", "https://www.disneylorcana.com/en-US/news", parse_disneylorcana),
+    # /en/feed/ is the WordPress feed for the English site (the narrower
+    # /en/news/feed/ is served empty). The pre-2026-11-02 grid URL,
+    # www.disneylorcana.com/en-US/news, now 301s here.
+    ("disneylorcana", "https://disneylorcana.com/en/feed/", parse_disneylorcana),
     ("comicbook", "https://comicbook.com/tag/disney-lorcana/feed/", parse_comicbook),
     # Hobby editorial (added 2026-09-16 after a quiet fortnight showed the
     # official+comicbook pair misses spoiler-season coverage). Same removal
@@ -228,14 +215,27 @@ def detect_new_sets() -> int:
 def run() -> None:
     db.pool.open()
     total, new = 0, 0
+    failures = []
     for name, url, parse in SOURCES:
-        r = httpx.get(url, headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
-        r.raise_for_status()
-        items = parse(r.text)
-        if not items:
-            # Parser found nothing on a 200 page — almost certainly a site
-            # redesign broke the regexes; fail loudly rather than log success.
-            raise RuntimeError(f"{name}: 0 items parsed from {url}")
+        # Each source is isolated. Raising mid-loop used to abandon every
+        # source after the broken one: when disneylorcana (first in the list)
+        # died on 2026-11-02, comicbook, lorcanaplayer and lorcanagg stopped
+        # being fetched too, so the brief lost ALL news, not a quarter of it.
+        # Failures are collected and re-raised at the end — the CronJob still
+        # goes red, but the sources that work still land.
+        try:
+            r = httpx.get(url, headers={"User-Agent": UA}, timeout=30,
+                          follow_redirects=True)
+            r.raise_for_status()
+            items = parse(r.text)
+            if not items:
+                # Parser found nothing on a 200 page — almost certainly a site
+                # redesign broke the regexes; fail loudly rather than log success.
+                raise RuntimeError(f"0 items parsed from {url}")
+        except (httpx.HTTPError, RuntimeError) as e:
+            print(f"!! {name}: {e}")
+            failures.append(f"{name}: {e}")
+            continue
         with db.pool.connection() as conn:
             for it in items:
                 row = conn.execute(
@@ -256,6 +256,9 @@ def run() -> None:
     new_sets = detect_new_sets()
     print(f"news fetch done: {total} items seen, {new} new, "
           f"{enriched} rules bodies captured, {new_sets} new sets detected")
+    if failures:
+        raise RuntimeError(f"{len(failures)} source(s) failed — "
+                           + "; ".join(failures))
 
 
 if __name__ == "__main__":

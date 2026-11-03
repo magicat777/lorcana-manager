@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+<channel>
+	<title>Disney Lorcana</title>
+	<atom:link href="https://disneylorcana.com/en/feed/" rel="self" type="application/rss+xml" />
+	<link>https://disneylorcana.com/en</link>
+	<description></description>
+	<lastBuildDate>Tue, 03 Nov 2026 19:40:28 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+<image>
+	<url>https://i0.wp.com/disneylorcana.com/wp-content/uploads/2026/08/cropped-favicon_192.png?fit=32%2C32&#038;ssl=1</url>
+	<title>Disney Lorcana</title>
+	<link>https://disneylorcana.com/en</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+<site xmlns="com-wordpress:feed-additions:1">256573744</site>	<item>
+		<title>Update to Core Constructed Format and [Format Coconut]</title>
+		<link>https://disneylorcana.com/en/news/2026/11/update-to-core-constructed-format-and-format-coconut/</link>
+		<dc:creator><![CDATA[meghanhartaff543dc2f]]></dc:creator>
+		<pubDate>Tue, 03 Nov 2026 18:09:24 +0000</pubDate>
+				<category><![CDATA[format coconut]]></category>
+		<guid isPermaLink="false">https://disneylorcana.com/en/?p=8353</guid>
+					<description><![CDATA[Disney Lorcana TCG Bans a Card from Competitive Play Tuesday, Nov 3, 2026 Today the Ravensburger Disney Lorcana TCG team announced removing a card from eligibility, known as a ban, in the Core Constructed format. The game design team chose to ban My Adventure Book from the set Attack of the Vine! which was released [&#8230;]]]></description>
+		<post-id xmlns="com-wordpress:feed-additions:1">8353</post-id>	</item>
+	<item>
+		<title>Hyperia City Survey</title>
+		<link>https://disneylorcana.com/en/news/2026/11/hyperia-city-survey/</link>
+		<dc:creator><![CDATA[meghanhartaff543dc2f]]></dc:creator>
+		<pubDate>Mon, 02 Nov 2026 20:05:09 +0000</pubDate>
+				<category><![CDATA[Hyperia City]]></category>
+		<guid isPermaLink="false">https://disneylorcana.com/en/?p=8366</guid>
+					<description><![CDATA[Take the Hyperia City set survey.]]></description>
+		<post-id xmlns="com-wordpress:feed-additions:1">8366</post-id>	</item>
+	<item>
+		<title>disney Lorcana  TCG Set Release Notes : Hyperia city</title>
+		<link>https://disneylorcana.com/en/news/2026/10/disney-lorcana-tcg-set-release-notes-hyperia-city/</link>
+		<dc:creator><![CDATA[meghanhartaff543dc2f]]></dc:creator>
+		<pubDate>Mon, 19 Oct 2026 17:43:32 +0000</pubDate>
+				<guid isPermaLink="false">https://disneylorcana.com/en/?p=4072</guid>
+					<description><![CDATA[Hello, Illumineers! Welcome to the Disney Lorcana TCG set release notes for Hyperia City. These release notes go over any rules changes, new mechanics, and features of the game introduced with this set and offer context for why the adjustments are necessary. For more detailed game information beyond these release notes, visit DisneyLorcana.com/Resources to check [&#8230;]]]></description>
+		<post-id xmlns="com-wordpress:feed-additions:1">4072</post-id>	</item>
+	<item>
+		<title>Winterspell Products Now Available</title>
+		<link>https://disneylorcana.com/en/product/winterspell/?utm_source=rss</link>
+		<pubDate>Sat, 31 Oct 2026 12:00:00 +0000</pubDate>
+		<description><![CDATA[<p>A product page, not news &#8212; the url_contains guard drops it.</p>]]></description>
+	</item>
+</channel>
+</rss>

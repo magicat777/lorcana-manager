@@ -702,7 +702,7 @@ irreplaceable data is `collection`, `decks`/`deck_cards`, the match log
 
 | Table | Purpose / key columns |
 |---|---|
-| `banned_cards` | Per-card bans (mig 046). PK `(card_id, format)`; `format` is core \| infinity \| coconut, only `core` is enforced. Folded into effective Core legality by `cards.core_legal_sql()` — see [§7.3](#73-core-legality-rotation--bans). |
+| `banned_cards` | Per-card bans (mig 046). PK `(card_id, format)`; `format` is core \| infinity \| coconut, only `core` is enforced. Folded into effective Core legality by `app/legality.py: core_legal_sql()` — see [§7.3](#73-core-legality-rotation--bans). |
 | `sets` | Lorcast sets. `code` unique ('1'…'13', 'P1', 'P2', …), `set_num` (Dreamborn match key), **`core_legal`** (our rotation truth, mig 009), `rotation_est` (mig 035 — per-set rotation ESTIMATE driving cost/legal-week and the market ceiling; sets 9–12 → 2027-07-01, 13 → 2028-07-01; edit IN the migration). |
 | `set_aliases` | Normalized Dreamborn set-label → set mapping. Auto-rows from seed + hand rows from mig 002. |
 | `cards.base_card_id` | Promo→base link (mig 038): ODIN-authored promo rows (ids `odin_*` — Lorcast has no P4) mirror their base printing and link to it; backfilled across every promo set where exactly one STANDARD main-set name-match exists — chase printings are excluded from the match pool since 2026-09-15 (a Common + an Epic of the same name no longer count as ambiguous); still-ambiguous names stay NULL. **Buildability counts by printing GROUP** (`group_avail_sql()` in cards.py): deck own/free/allocated/slabbed and both want-list shortfall paths sum base + linked promos — a P4 Morph is a Morph for the 4-copy rule. Display counts (grid, card detail, stats) stay per-printing for collection fidelity. Deck matching and `find_card_printings` prefer base printings. If Lorcast later adds P4, migrate counts from the `odin_*` rows to the Lorcast `crd_*` rows and retire ours (mig 038 header). |
@@ -744,7 +744,7 @@ Allocation ("free copies") is **not** a view — it's inline SQL in
 
 A card is Core Constructed legal iff **its set is in rotation AND the card is
 not banned**. One definition owns that sentence —
-`cards.core_legal_sql()` — and every legality question in the app reads it:
+`app/legality.py: core_legal_sql()` — and every legality question in the app reads it:
 the deck validator, the `?core=` filters, the deck-builder search, export, the
 want list, stats, and the replay deck-filler. It is folded into the existing
 `core_legal` flag on purpose: a caller that has never heard of bans still gets
@@ -773,6 +773,20 @@ can be added.
 Deck exports show both our verdict and Lorcast's (`lorcast_says`) for
 contrast; trust ours. Each illegal card's `status` says which it is — a ban (with
 date) or a rotated set.
+
+**The brief calls out bans that touch your cards** (`services/brief.py`, key
+`bans`). Two cases, deliberately different:
+
+- **Sleeved** — the card sits in a built (`in_use`) *constructed* deck. Always
+  reported, forever, because that deck is illegal until you pull the card.
+  Sealed decks are exempt: they play whatever the packs held.
+- **Loose copies only** — you own it but no built deck holds it. That is dead
+  stock, not a task, so it is reported for `BAN_NEW_DAYS` (30) after
+  `banned_on` and then drops off. Without that fade the line would become
+  permanent furniture, since a ban never expires.
+
+A ban you neither own nor have sleeved is never mentioned — the news item
+already covers it.
 
 When Ravensburger announces the rotation date, set `LORCANA_NEXT_ROTATION`
 (e.g. patch it into the `lorcana-db` secret) — the brief counts down and turns

@@ -11,7 +11,7 @@ from ..legality import core_legal_sql
 router = APIRouter(tags=["market"])
 
 # A ban folds into Core legality rather than sitting beside it —
-# one definition, see cards.core_legal_sql().
+# one definition, see legality.core_legal_sql().
 CORE_LEGAL = core_legal_sql()
 
 

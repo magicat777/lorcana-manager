@@ -13,6 +13,13 @@ interface BriefData {
     days_ago: number
   } | null
   rotation: { date: string; days: number; core_sets: string } | null
+  // sleeved_in names the built constructed decks still holding it — the
+  // actionable case. Empty means loose copies only (api services/brief.py).
+  bans: {
+    full_name: string; set_code: string; collector_number: string
+    banned_on: string; note: string | null; owned: number
+    sleeved_in: string[]; is_new: boolean
+  }[]
   news: {
     title: string; url: string; category: string | null; summary: string | null
     published_at: string | null; is_new: boolean; signal: string | null
@@ -93,6 +100,23 @@ export default function Brief() {
             ⟳ Core rotation {b.rotation.date} — {b.rotation.days} days away.
             Core is currently sets {b.rotation.core_sets}.
           </p>
+        </div>
+      )}
+
+      {b.bans.length > 0 && (
+        <div className="panel">
+          {b.bans.map((x) => (
+            <p className={x.sleeved_in.length > 0 ? 'error' : 'muted'}
+              key={`${x.set_code}-${x.collector_number}`} style={{ margin: '0.2rem 0' }}>
+              ⊘ <strong>Banned in Core</strong> — {x.full_name}{' '}
+              <span className="muted">[{x.set_code}·{x.collector_number}]</span>{' '}
+              as of {x.banned_on}
+              {x.sleeved_in.length > 0
+                ? <> — sleeved in {x.sleeved_in.join(', ')} (own {x.owned}).
+                    Pull it before you play that deck.</>
+                : <> (own {x.owned}, not sleeved){x.note ? ` — ${x.note}` : ''}</>}
+            </p>
+          ))}
         </div>
       )}
 

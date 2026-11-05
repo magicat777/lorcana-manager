@@ -17,6 +17,12 @@ TZ = ZoneInfo("America/Los_Angeles")
 # A ban folds into Core legality rather than sitting beside it: a banned
 # card has no rotation runway left to price against. See core_legal_sql().
 CORE_LEGAL = core_legal_sql()
+
+# A ban never expires, so "you own a banned card" cannot be an unconditional
+# brief line or it becomes permanent furniture. Sleeved copies always warn —
+# a built deck that is now illegal is a task for today. Merely-owned copies
+# are dead stock, not a task, so they drop off after this many days.
+BAN_NEW_DAYS = 30
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 # Market-signal thresholds. CI (competitive index) = a single's price vs its
@@ -327,6 +333,34 @@ def build_brief() -> dict:
         except ValueError:
             pass
 
+    # Core bans that touch YOUR cards. Sealed decks are exempt (they play
+    # whatever the packs held), so only built constructed decks count as
+    # sleeved. Scoped to format='core' — the infinity/coconut rows are
+    # recorded for completeness and this app does not enforce those formats.
+    bans = db.query(
+        """SELECT c.full_name, s.code AS set_code, c.collector_number,
+                  bl.banned_on, bl.note,
+                  COALESCE(col.qty_normal + col.qty_foil, 0) AS owned,
+                  COALESCE(array_agg(DISTINCT d.name ORDER BY d.name)
+                           FILTER (WHERE d.id IS NOT NULL), '{}'::text[])
+                    AS sleeved_in,
+                  (bl.banned_on > current_date - %s::int) AS is_new
+           FROM banned_cards bl
+           JOIN cards c ON c.id = bl.card_id
+           JOIN sets s ON s.id = c.set_id
+           LEFT JOIN collection col ON col.card_id = c.id
+           LEFT JOIN deck_cards dc ON dc.card_id = c.id
+           LEFT JOIN decks d ON d.id = dc.deck_id AND d.in_use
+                            AND d.format = 'constructed'
+           WHERE bl.format = 'core'
+           GROUP BY c.id, c.full_name, s.code, c.collector_number,
+                    bl.banned_on, bl.note, col.qty_normal, col.qty_foil
+           HAVING count(d.id) > 0
+               OR (COALESCE(col.qty_normal + col.qty_foil, 0) > 0
+                   AND bl.banned_on > current_date - %s::int)
+           ORDER BY count(d.id) DESC, bl.banned_on DESC, c.full_name""",
+        (BAN_NEW_DAYS, BAN_NEW_DAYS))
+
     news = db.query(
         """SELECT title, url, category, summary, published_at, signal,
                   (first_seen_at > now() - interval '36 hours') AS is_new
@@ -361,6 +395,7 @@ def build_brief() -> dict:
         "tonight": tonight,
         "week_schedule": schedule,
         "rotation": rotation,
+        "bans": bans,
         "news": news,
         "last_event": last_event,
         "meta_last5": meta,
@@ -389,6 +424,22 @@ def render_text(b: dict) -> str:
     if rot and 0 <= rot["days"] <= 90:
         lines.append(f"⚠ Core rotation in {rot['days']}d ({rot['date']}) — "
                      f"Core is currently sets {rot['core_sets']}; recheck deck legality.")
+    for x in b.get("bans", []):
+        # Two different messages: a sleeved deck is illegal until you pull the
+        # card, which is actionable; loose copies are just dead stock.
+        own = f"own {x['owned']}" if x["owned"] else "own none"
+        if x["sleeved_in"]:
+            lines.append(
+                f"⊘ BANNED in Core: {x['full_name']} "
+                f"[{x['set_code']}·{x['collector_number']}] as of {x['banned_on']} "
+                f"— sleeved in {', '.join(x['sleeved_in'])} ({own}). "
+                f"Pull it before you play that deck.")
+        else:
+            lines.append(
+                f"⊘ BANNED in Core: {x['full_name']} "
+                f"[{x['set_code']}·{x['collector_number']}] as of {x['banned_on']} "
+                f"({own}, not sleeved)"
+                + (f" — {x['note']}" if x["note"] else ""))
     fresh = sorted([n for n in b.get("news", []) if n["is_new"]],
                    key=lambda n: n.get("signal") is None)
     if fresh:

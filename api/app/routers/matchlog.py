@@ -4,8 +4,13 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import config, db
+from ..legality import core_legal_sql
 
 router = APIRouter()
+
+# A ban folds into Core legality rather than sitting beside it —
+# one definition, see cards.core_legal_sql().
+CORE_LEGAL = core_legal_sql()
 
 RESULTS = ("2-0", "2-1", "1-2", "0-2", "1-0", "0-1", "DRAW", "BYE")
 WIN_RESULTS = ("2-0", "2-1", "1-0", "BYE")
@@ -842,10 +847,10 @@ def scout_opponent_deck(body: ScoutIn):
     filler = []
     if total < 60:
         pool = db.query(
-            """SELECT c.id, c.full_name FROM cards c
+            f"""SELECT c.id, c.full_name FROM cards c
                JOIN engine_coverage ec ON ec.card_id = c.id
                JOIN sets s ON s.id = c.set_id
-               WHERE s.core_legal AND c.inkwell
+               WHERE {CORE_LEGAL} AND c.inkwell
                  AND 'Character' = ANY(c.type)
                  AND COALESCE(c.inks, ARRAY[c.ink]) <@ %s::text[]
                  AND c.id != ALL(%s)

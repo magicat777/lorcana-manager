@@ -77,8 +77,10 @@ flowchart LR
 - **Catalog from Lorcast.** The card catalog is seeded/refreshed from the
   [Lorcast API](https://lorcast.com/docs/api). Collection counts come from
   Dreamborn.ink scanner exports. **Core Constructed legality does NOT come from
-  Lorcast** — Lorcast's `legalities` was verified stale (2026-08-05); we own the
-  truth in `sets.core_legal` (see [§7.3](#73-annual-rotation-core_legal)).
+  Lorcast** — Lorcast's `legalities` was verified stale (2026-08-05, and again
+  2026-11-05: it read `"core": "legal"` two days after My Adventure Book was
+  banned); we own the truth in `sets.core_legal` + `banned_cards`
+  (see [§7.3](#73-core-legality-rotation--bans)).
 - **Free-copy allocation.** Decks marked *in use* ("built") allocate their
   physical copies. Everything that answers "can I build this?" uses
   `free = owned − allocated_to_other_built_decks`, computed inline in SQL — so
@@ -578,7 +580,7 @@ changes.)
    re-run at release — the job is idempotent. Watch for the set to appear on
    Lorcast first: `curl -s https://api.lorcast.com/v0/sets`.
 2. **Update the Core-legal window — the step that bites if forgotten.**
-   `sets.core_legal` is hardcoded as `set_num BETWEEN 9 AND 13` in
+   `sets.core_legal` is hardcoded as `set_num BETWEEN 9 AND 14` in
    `db/migrations/009_core_legal_sets.sql`; until edited, every new-set card
    shows "⟳ Not Core legal" and deck validation flags it. Edit the range *in
    the migration itself* (migrations re-run on every `apply.sh`, so a manual
@@ -700,6 +702,7 @@ irreplaceable data is `collection`, `decks`/`deck_cards`, the match log
 
 | Table | Purpose / key columns |
 |---|---|
+| `banned_cards` | Per-card bans (mig 046). PK `(card_id, format)`; `format` is core \| infinity \| coconut, only `core` is enforced. Folded into effective Core legality by `cards.core_legal_sql()` — see [§7.3](#73-core-legality-rotation--bans). |
 | `sets` | Lorcast sets. `code` unique ('1'…'13', 'P1', 'P2', …), `set_num` (Dreamborn match key), **`core_legal`** (our rotation truth, mig 009), `rotation_est` (mig 035 — per-set rotation ESTIMATE driving cost/legal-week and the market ceiling; sets 9–12 → 2027-07-01, 13 → 2028-07-01; edit IN the migration). |
 | `set_aliases` | Normalized Dreamborn set-label → set mapping. Auto-rows from seed + hand rows from mig 002. |
 | `cards.base_card_id` | Promo→base link (mig 038): ODIN-authored promo rows (ids `odin_*` — Lorcast has no P4) mirror their base printing and link to it; backfilled across every promo set where exactly one STANDARD main-set name-match exists — chase printings are excluded from the match pool since 2026-09-15 (a Common + an Epic of the same name no longer count as ambiguous); still-ambiguous names stay NULL. **Buildability counts by printing GROUP** (`group_avail_sql()` in cards.py): deck own/free/allocated/slabbed and both want-list shortfall paths sum base + linked promos — a P4 Morph is a Morph for the 4-copy rule. Display counts (grid, card detail, stats) stay per-printing for collection fidelity. Deck matching and `find_card_printings` prefer base printings. If Lorcast later adds P4, migrate counts from the `odin_*` rows to the Lorcast `crd_*` rows and retire ours (mig 038 header). |
@@ -737,20 +740,48 @@ Allocation ("free copies") is **not** a view — it's inline SQL in
 `api/app/routers/cards.py` and `decks.py`:
 `allocated = Σ deck_cards.qty across in_use decks`, `free = max(0, owned − allocated_elsewhere)`.
 
-### 7.3 Annual rotation (`core_legal`)
+### 7.3 Core legality: rotation + bans
 
-Core Constructed legality is owned by `sets.core_legal`, set in migration
-`009_core_legal_sets.sql` (currently `set_num BETWEEN 9 AND 13`). **At each
-annual rotation (next ~July 2027): edit the range in 009 and run
-`./deploy/apply.sh`.** Deck exports show both our verdict and Lorcast's
-(`lorcast_says`) for contrast; trust ours.
+A card is Core Constructed legal iff **its set is in rotation AND the card is
+not banned**. One definition owns that sentence —
+`cards.core_legal_sql()` — and every legality question in the app reads it:
+the deck validator, the `?core=` filters, the deck-builder search, export, the
+want list, stats, and the replay deck-filler. It is folded into the existing
+`core_legal` flag on purpose: a caller that has never heard of bans still gets
+the safe answer (illegal), where a separate `banned` flag would let any site
+that forgot to check it treat a banned card as playable.
+
+**Rotation** is `sets.core_legal`, set in migration `009_core_legal_sets.sql`
+(currently `set_num BETWEEN 9 AND 14`). **At each annual rotation (next ~July
+2027): edit the range in 009 and run `./deploy/apply.sh`.**
+
+**Bans** are rows in `banned_cards` (migration `046_banned_cards.sql`), keyed
+`(card_id, format)` with `banned_on`, `source_url` and `note`. Only
+`format='core'` is enforced; `infinity` and `coconut` rows are recorded so the
+list in the system matches the published one. **To record a new ban: add an
+`INSERT … SELECT … FROM cards WHERE full_name = '…'` to 046 and run
+`./deploy/apply.sh`.** Seeds match on `full_name`, not card id, because a ban
+applies to the CARD — every printing of that name, including reprints seeded
+later (migrations re-run on each apply, so a new printing picks up its ban
+row). Lorcast will not tell you: it reported the 2026-11-03 ban as `legal`.
+
+A ban is a **hard block**, not a flag: it lands in a deck's `validation`
+warnings, so strict-mode writes (`POST /decks/import?strict=true`) refuse the
+list outright, and the card drops out of the Core-legal card search before it
+can be added.
+
+Deck exports show both our verdict and Lorcast's (`lorcast_says`) for
+contrast; trust ours. Each illegal card's `status` says which it is — a ban (with
+date) or a rotated set.
 
 When Ravensburger announces the rotation date, set `LORCANA_NEXT_ROTATION`
 (e.g. patch it into the `lorcana-db` secret) — the brief counts down and turns
-⚠ inside 90 days. Legality is surfaced everywhere: ⟳ badges in the card
-browser (+ a "Core-legal only" filter), a legality line on card detail, a
-banner on deck pages, the export sheet, and `[NOT CORE-LEGAL]` markers in MCP
-card lines.
+⚠ inside 90 days. Legality is surfaced everywhere: ⟳ (rotated) and ⊘ (banned)
+badges in the card browser (+ a "Core-legal only" filter), a legality line on
+card detail, a banner and a per-row ⊘ BANNED badge on deck pages, the export
+sheet, and `[NOT CORE-LEGAL]` markers in MCP card lines.
+
+Current Core ban list: **My Adventure Book** (13 · 106), banned 2026-11-03.
 
 ### 7.4 Set aliases (import says `unknown set`)
 

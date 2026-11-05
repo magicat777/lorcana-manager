@@ -357,9 +357,14 @@ export default function DeckDetail() {
       {deck.validation && deck.validation.length > 0 && (
         <p className="error">{deck.validation.map((w, i) => <span key={i}>⚠ {w}<br /></span>)}</p>
       )}
-      {deck.format !== 'sealed' && deck.cards && deck.cards.some((c) => !c.core_legal) && (
+      {/* Rotation only. Banned cards are also !core_legal, but the validation
+          block above already names them ("… is banned in Core Constructed") —
+          listing them here too would print the same red line twice, and
+          "(set N rotated)" is the wrong reason for a card whose set is current. */}
+      {deck.format !== 'sealed' && deck.cards
+        && deck.cards.some((c) => !c.core_legal && !c.core_banned_on) && (
         <p className="error">
-          ⟳ Not Core Constructed legal: {deck.cards.filter((c) => !c.core_legal)
+          ⟳ Not Core Constructed legal: {deck.cards.filter((c) => !c.core_legal && !c.core_banned_on)
             .map((c) => `${c.qty}x ${c.full_name} (set ${c.set_code} rotated)`).join(', ')}
         </p>
       )}
@@ -469,6 +474,13 @@ export default function DeckDetail() {
               <td>
                 <InkDots ink={c.ink} inks={c.inks} />
                 <Link to={`/cards/${c.set_code}/${c.collector_number}`}>{c.full_name}</Link>
+                {c.core_banned_on && (
+                  <span className="badge" style={{ marginLeft: 6, background: 'var(--danger)' }}
+                    title={`Banned in Core Constructed as of ${c.core_banned_on}`
+                      + (c.core_ban_note ? ` — ${c.core_ban_note}` : '')}>
+                    ⊘ BANNED
+                  </span>
+                )}
               </td>
               <td className="muted" style={{ whiteSpace: 'nowrap' }}>
                 {c.set_code}·{c.collector_number}

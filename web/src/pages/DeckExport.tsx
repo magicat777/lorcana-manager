@@ -24,7 +24,11 @@ interface ExportData {
     total_lore: number
   }
   validation: string[]
-  not_core_legal: { full_name: string; qty: number; set_code: string; status: string }[]
+  // status spells out which it is — a ban or a rotated set (api decks.py)
+  not_core_legal: {
+    full_name: string; qty: number; set_code: string; status: string
+    banned_on: string | null
+  }[]
   core_legal: boolean
   format: 'constructed' | 'sealed'
 }

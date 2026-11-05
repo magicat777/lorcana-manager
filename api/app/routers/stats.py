@@ -1,8 +1,13 @@
 from fastapi import APIRouter
 
 from .. import db
+from ..legality import core_legal_sql
 
 router = APIRouter()
+
+# A ban folds into Core legality rather than sitting beside it —
+# one definition, see cards.core_legal_sql().
+CORE_LEGAL = core_legal_sql()
 
 
 @router.get("/stats")
@@ -132,9 +137,9 @@ def missing(set: str, limit: int = 250, rarity: str = ""):
     for (wanted, not-built constructed decks, minus skips) — 'missing ranked
     by deck need' without a want-list cross-reference."""
     return db.query(
-        """SELECT c.full_name, c.collector_number, c.rarity, c.ink,
+        f"""SELECT c.full_name, c.collector_number, c.rarity, c.ink,
                   c.price_usd, c.price_usd_foil,
-                  CASE WHEN s.core_legal AND s.rotation_est IS NOT NULL THEN
+                  CASE WHEN {CORE_LEGAL} AND s.rotation_est IS NOT NULL THEN
                     GREATEST(0, (s.rotation_est - current_date)) / 7
                   END AS legal_weeks_left,
                   COALESCE((SELECT sum(dc.qty) FROM deck_cards dc

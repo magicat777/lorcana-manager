@@ -113,7 +113,9 @@ export default function CardGrid({ cards }: { cards: Card[] }) {
                 {c.set_code}·{c.collector_number}
               </span>
               <span className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                {!c.core_legal && <span title="Not Core Constructed legal (set rotated)">⟳</span>}
+                {!c.core_legal && (c.core_banned_on
+                  ? <span className="error" title={`Banned in Core Constructed as of ${c.core_banned_on}`}>⊘</span>
+                  : <span title="Not Core Constructed legal (set rotated)">⟳</span>)}
                 {c.rarity && <RarityIcon rarity={c.rarity} size={12} />}
                 {c.rarity?.replace('_', ' ')}
               </span>

@@ -6,8 +6,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from .. import db
+from ..legality import core_legal_sql
 
 router = APIRouter(tags=["market"])
+
+# A ban folds into Core legality rather than sitting beside it —
+# one definition, see cards.core_legal_sql().
+CORE_LEGAL = core_legal_sql()
 
 
 class SealedProductIn(BaseModel):
@@ -141,7 +146,7 @@ def movers(days: int = 7, min_price: float = 1.0, limit: int = 20,
     days = max(1, min(days, 90))
     limit = max(1, min(limit, 100))
     rows = db.query(
-        """WITH ph AS (SELECT card_id, captured_at,
+        f"""WITH ph AS (SELECT card_id, captured_at,
                               CASE WHEN NOT suspect_normal THEN usd END AS usd,
                               CASE WHEN NOT suspect_foil THEN usd_foil END AS usd_foil
                        FROM price_history),
@@ -195,7 +200,7 @@ def movers(days: int = 7, min_price: float = 1.0, limit: int = 20,
              AND (%(set_code)s = '' OR s.code = %(set_code)s)
              AND (%(finish)s = '' OR f.finish = %(finish)s)
              AND (%(rarity)s = '' OR c.rarity ILIKE %(rarity)s)
-             AND (NOT %(core)s OR s.core_legal)
+             AND (NOT %(core)s OR {CORE_LEGAL})
              AND (NOT %(owned)s
                   OR COALESCE(col.qty_normal, 0) + COALESCE(col.qty_foil, 0) > 0)
              AND (NOT %(wantlist)s OR f.card_id IN (
@@ -228,7 +233,7 @@ def watch():
     the Want List page; this page is for market timing."""
     from ..services import brief as briefsvc
     rows = db.query(
-        """WITH ph AS (SELECT card_id, captured_at,
+        f"""WITH ph AS (SELECT card_id, captured_at,
                               CASE WHEN NOT suspect_normal THEN usd END AS usd,
                               CASE WHEN NOT suspect_foil THEN usd_foil END AS usd_foil
                        FROM price_history
@@ -251,7 +256,7 @@ def watch():
                   c.id AS card_id, c.full_name, s.code AS set_code,
                   c.collector_number, c.rarity,
                   c.price_usd, c.price_usd_foil,
-                  s.core_legal, s.rotation_est,
+                  {CORE_LEGAL} AS core_legal, s.rotation_est,
                   st.avg30_n, st.avg30_f, COALESCE(st.mv_n,0) AS mv_n,
                   COALESCE(st.mv_f,0) AS mv_f, w2.wk_n, w2.wk_f,
                   a.ask_normal, a.ask_foil, a.market_normal, a.market_foil,

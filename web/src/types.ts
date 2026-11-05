@@ -4,6 +4,10 @@ export interface Card {
   set_code: string
   set_name: string
   core_legal: boolean
+  // set when the card is Core-BANNED rather than rotated out: core_legal is
+  // false either way, and only this says which (api core_ban_cols_sql)
+  core_banned_on: string | null
+  core_ban_note: string | null
   collector_number: string
   name: string
   version: string | null
@@ -183,6 +187,10 @@ export interface DeckCardRow {
   type: string[] | null
   set_code: string
   core_legal: boolean
+  // set when the card is Core-BANNED rather than rotated out: core_legal is
+  // false either way, and only this says which (api core_ban_cols_sql)
+  core_banned_on: string | null
+  core_ban_note: string | null
   collector_number: string
   image_small: string | null
   // null on sealed decks: they build from their own pool, not the collection

@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from .. import db
+from ..legality import core_ban_cols_sql, core_legal_sql
 from ..services.matching import norm_number
 
 router = APIRouter()
@@ -61,7 +62,8 @@ def find_card_printings(name: str) -> list[dict]:
         (name.strip(), name.strip()))
 
 
-CARD_COLS = """c.id, c.set_id, s.code AS set_code, s.name AS set_name, s.core_legal, c.collector_number,
+CARD_COLS = """c.id, c.set_id, s.code AS set_code, s.name AS set_name,
+  {core_legal} AS core_legal, {ban_cols}, c.collector_number,
   c.name, c.version, c.full_name, c.ink, c.inks, c.cost, c.inkwell, c.type, c.classifications,
   c.keywords, c.body_text, c.flavor_text, c.strength, c.willpower, c.lore, c.move_cost,
   c.rarity, c.image_small, c.image_normal, c.image_large, c.price_usd, c.price_usd_foil,
@@ -73,7 +75,9 @@ CARD_COLS = """c.id, c.set_id, s.code AS set_code, s.name AS set_name, s.core_le
             WHERE dc.card_id = c.id AND d.in_use
               AND d.format = 'constructed'), 0) AS qty_in_use,
   {slabbed} AS qty_slabbed,
-  (ec.card_id IS NOT NULL) AS sim_playable""".format(slabbed=slabbed_count_sql("c.id"))
+  (ec.card_id IS NOT NULL) AS sim_playable""".format(
+    slabbed=slabbed_count_sql("c.id"), core_legal=core_legal_sql(),
+    ban_cols=core_ban_cols_sql())
 
 CARD_FROM = """FROM cards c
   JOIN sets s ON s.id = c.set_id
@@ -140,7 +144,7 @@ def search_cards(
         where.append("c.lore = %s")
         params.append(int(lore))
     if core:
-        where.append("s.core_legal")
+        where.append(core_legal_sql())
     if sim == "playable":
         where.append("ec.card_id IS NOT NULL")
     elif sim == "unplayable":
@@ -259,11 +263,13 @@ def card_detail(set_code: str, number: str):
         ask and ask["ask_foil"] and ask["market_foil"]
         and float(ask["ask_foil"]) < 0.7 * float(ask["market_foil"]))
     rot = db.query_one(
-        "SELECT rotation_est, core_legal FROM sets WHERE id = %s", (row["set_id"],))
+        "SELECT rotation_est FROM sets WHERE id = %s", (row["set_id"],))
     row["rotation_est"] = rot["rotation_est"] if rot else None
+    # row["core_legal"] is the EFFECTIVE flag (CARD_COLS): a banned card has no
+    # legal weeks left to count down, however long its set has to run.
     row["legal_weeks_left"] = (
         max(0, (rot["rotation_est"] - date.today()).days) // 7
-        if rot and rot["core_legal"] and rot["rotation_est"] else None)
+        if rot and row["core_legal"] and rot["rotation_est"] else None)
     # variants above the printed range, or the standard print when viewing a
     # chase card) — the detail page charts their nightly prices alongside the
     # viewed printing's, both directions.

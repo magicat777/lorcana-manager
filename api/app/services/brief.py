@@ -10,8 +10,13 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from .. import config, db
+from ..legality import core_legal_sql
 
 TZ = ZoneInfo("America/Los_Angeles")
+
+# A ban folds into Core legality rather than sitting beside it: a banned
+# card has no rotation runway left to price against. See core_legal_sql().
+CORE_LEGAL = core_legal_sql()
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 # Market-signal thresholds. CI (competitive index) = a single's price vs its
@@ -106,7 +111,7 @@ def _market_signals() -> dict:
     cards fall short of owned copies, minus wantlist_skips).
     """
     singles = db.query(
-        """WITH wl AS (
+        f"""WITH wl AS (
              SELECT card_id FROM want_list_cards
              UNION
              (SELECT dc.card_id
@@ -127,7 +132,7 @@ def _market_signals() -> dict:
              GROUP BY ph.card_id)
            SELECT c.full_name, s.code AS set_code, c.collector_number,
                   c.rarity, c.price_usd, h.avg30, h.n30,
-                  s.core_legal, s.released_at, s.rotation_est
+                  {CORE_LEGAL} AS core_legal, s.released_at, s.rotation_est
            FROM wl JOIN cards c ON c.id = wl.card_id
            JOIN sets s ON s.id = c.set_id
            LEFT JOIN hist h ON h.card_id = c.id

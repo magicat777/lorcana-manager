@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from .. import db
+from ..legality import core_ban_cols_sql, core_legal_sql
 from ..services import deck_import
 from .cards import find_card_printings, group_avail_sql, slabbed_count_sql
 
@@ -60,6 +61,14 @@ def _validate(cards: list[dict], fmt: str = "constructed") -> list[str]:
         if total < 40:
             warnings.append(f"{total} cards — sealed decks are at least 40")
         return warnings
+    # Banned cards are a hard block, not a flag: a ban makes the list
+    # unplayable outright, so it joins the warnings that strict-mode writes
+    # refuse. Listed before the counting rules — fixing a 61-card deck is
+    # pointless while it still holds a banned card.
+    for c in sorted((c for c in cards if c.get("core_banned_on")),
+                    key=lambda c: c["full_name"]):
+        warnings.append(f"{c['full_name']!r} is banned in Core Constructed "
+                        f"(as of {c['core_banned_on']})")
     if total != 60:
         warnings.append(f"{total} cards — constructed decks are exactly 60")
     by_name: dict[str, int] = {}
@@ -118,6 +127,10 @@ def _validate(cards: list[dict], fmt: str = "constructed") -> list[str]:
     return warnings
 
 
+_CORE_LEGAL = core_legal_sql()
+_CORE_BAN_COLS = core_ban_cols_sql()
+
+
 def _deck_row(deck_id: int) -> dict:
     deck = db.query_one("SELECT * FROM decks WHERE id=%s", (deck_id,))
     if not deck:
@@ -125,7 +138,9 @@ def _deck_row(deck_id: int) -> dict:
     deck["cards"] = db.query(
         f"""SELECT dc.card_id, dc.qty, c.full_name, c.ink, c.inks, c.cost, c.rarity, c.type, c.price_usd,
                   c.inkwell, c.legalities, c.strength, c.willpower, c.lore, c.classifications,
-                  s.code AS set_code, s.core_legal, c.collector_number, c.image_small,
+                  s.code AS set_code, {_CORE_LEGAL} AS core_legal,
+                  {_CORE_BAN_COLS},
+                  c.collector_number, c.image_small,
                   (ec.card_id IS NOT NULL) AS sim_playable,
                   {_GA['owned']} AS owned,
                   {_GA_EXCL} AS allocated_elsewhere,
@@ -295,8 +310,11 @@ def import_deck(body: DeckImportIn):
             cur.execute(
                 # type/classifications feed _validate's CR 1.10.1.3 ink exception;
                 # without them a rainbow Hunny deck fails strict import.
-                "SELECT id, full_name, ink, inks, type, classifications "
-                "FROM cards WHERE id = ANY(%s)",
+                # core_banned_on feeds its ban check — without it a strict
+                # import of a list holding a banned card would be accepted.
+                "SELECT c.id, c.full_name, c.ink, c.inks, c.type, c.classifications, "
+                f"{_CORE_BAN_COLS} "
+                "FROM cards c WHERE c.id = ANY(%s)",
                 (list(wanted),),
             )
             card_rows = [{**r, "qty": wanted[r["id"]]} for r in cur.fetchall()]
@@ -657,12 +675,17 @@ def export_deck(deck_id: int):
         cost_qty_sum += (c["cost"] or 0) * c["qty"]
 
     total = deck["card_total"]
-    # Core legality = sets.core_legal (maintained via migration 009); Lorcast's
-    # legalities field proved stale on rotation and new-set dates. Sealed decks
-    # play whatever the packs contained — set legality does not apply.
+    # Core legality = sets.core_legal (migration 009) AND not Core-banned
+    # (migration 046) — see core_legal_sql(). Lorcast's legalities field proved
+    # stale on rotation and new-set dates, and staler still on bans: it read
+    # "legal" for My Adventure Book days after the ban. Sealed decks play
+    # whatever the packs contained — set legality does not apply.
     not_core_legal = [] if deck["format"] == "sealed" else [
         {"full_name": c["full_name"], "qty": c["qty"], "set_code": c["set_code"],
-         "status": f"set {c['set_code']} rotated out / not Core-legal",
+         "status": (f"banned in Core Constructed as of {c['core_banned_on']}"
+                    if c.get("core_banned_on")
+                    else f"set {c['set_code']} rotated out / not Core-legal"),
+         "banned_on": c.get("core_banned_on"),
          "lorcast_says": (c.get("legalities") or {}).get("core", "unknown")}
         for c in cards
         if not c.get("core_legal")
@@ -739,9 +762,10 @@ def wantlist():
     rows = db.query(
         f"""SELECT c.id AS card_id, c.full_name, s.code AS set_code,
                   c.collector_number, c.rarity, c.price_usd,
-                  CASE WHEN s.core_legal AND s.rotation_est IS NOT NULL THEN
+                  CASE WHEN {_CORE_LEGAL} AND s.rotation_est IS NOT NULL THEN
                     GREATEST(0, (s.rotation_est - current_date)) / 7
                   END AS legal_weeks_left,
+                  {_CORE_BAN_COLS},
                   sum(dc.qty) AS qty_wanted,
                   array_agg(DISTINCT d.name ORDER BY d.name) AS decks,
                   GREATEST(0, {_GA['owned']} - {_GA['slabbed']}) AS owned,
